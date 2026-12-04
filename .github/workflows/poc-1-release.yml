@@ -1,0 +1,26 @@
+# PoC — stands in for release-patch-1-create-pr.yml. Harmless: only echoes its inputs.
+name: 'PoC 1 - release (stand-in)'
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        type: 'string'
+        required: true
+      triggered_by:
+        type: 'string'
+        required: false
+
+jobs:
+  create-patch:
+    runs-on: 'ubuntu-latest'
+    # In the real repo this is `environment: prod` — add it here to also test whether
+    # your prod environment's required-reviewer protection would gate an unauthorized dispatch.
+    # environment: 'prod'
+    steps:
+      - name: 'Show that an unauthorized comment reached the release pipeline'
+        run: |
+          echo "::warning::RELEASE PIPELINE REACHED"
+          echo "channel      = ${{ github.event.inputs.channel }}"
+          echo "triggered_by = ${{ github.event.inputs.triggered_by }}"
+          echo "In the real workflow this job would build and cut a ${{ github.event.inputs.channel }} patch release."

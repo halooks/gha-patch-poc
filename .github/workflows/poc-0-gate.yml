@@ -1,0 +1,60 @@
+# PoC — reproduces the gemini-cli release-patch-0-from-comment.yml authorization bypass.
+# Run ONLY in a throwaway repo you own. Do NOT point this at google-gemini/gemini-cli.
+#
+# Faithful minimal copy of the vulnerable structure:
+#  - issue_comment trigger
+#  - job gated only on "is a human user" (no membership check)
+#  - peter-evans/slash-command-dispatch as the INTENDED permission gate (pinned to the
+#    SAME sha gemini-cli pins)
+#  - a follow-up step whose only condition is startsWith(comment.body,'/patch')
+#
+# Vulnerable outcome: when an account with NO write permission comments "/patch",
+# the gate step logs "not configured for the user's permission level" and EXITS 0,
+# so the follow-up step still runs and dispatches poc-1.
+
+name: 'PoC 0 - comment gate'
+
+on:
+  issue_comment:
+    types: ['created']
+
+jobs:
+  slash-command:
+    runs-on: 'ubuntu-latest'
+    # Same weak condition as the real workflow: only "is a human user".
+    if: "github.event.comment.user.type == 'User' && github.event.comment.user.login != 'github-actions[bot]'"
+    permissions:
+      contents: 'read'
+      actions: 'write'
+    steps:
+      - name: 'Intended permission gate (fails OPEN on denial)'
+        id: 'slash_command'
+        uses: 'peter-evans/slash-command-dispatch@40877f718dce0101edfc7aea2b3800cc192f9ed5'
+        with:
+          token: '${{ secrets.GITHUB_TOKEN }}'
+          commands: 'patch'
+          permission: 'write'
+          issue-type: 'pull-request'
+
+      - name: 'UNGATED STEP (should be unreachable for a no-permission user, but is not)'
+        if: "startsWith(github.event.comment.body, '/patch')"
+        run: |
+          echo "::warning::UNGATED STEP REACHED"
+          echo "commenter        = ${{ github.event.comment.user.login }}"
+          echo "author_association = ${{ github.event.comment.author_association }}"
+          echo "If association is NONE/FIRST_TIME_CONTRIBUTOR, the authorization bypass is proven."
+
+      - name: 'UNGATED dispatch of the "release" workflow'
+        if: "startsWith(github.event.comment.body, '/patch')"
+        uses: 'actions/github-script@v7'
+        with:
+          github-token: '${{ secrets.GITHUB_TOKEN }}'
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'poc-1-release.yml',
+              ref: 'main',
+              inputs: { channel: 'stable', triggered_by: context.payload.comment.user.login }
+            });
+            core.warning(`Dispatched poc-1-release.yml as ${context.payload.comment.user.login}`);
